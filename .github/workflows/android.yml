@@ -21,7 +21,17 @@ jobs:
       SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout@v4 nie obsługuje repozytoriów w formacie SHA-256,
+      # dlatego kod pobieramy zwykłym `git clone` (sam wykrywa format repozytorium).
+      - name: Pobranie kodu
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" .
+          git fetch origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+          git log -1 --oneline
+          chmod +x gradlew
 
       - uses: actions/setup-java@v4
         with:
