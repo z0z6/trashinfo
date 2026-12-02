@@ -1,0 +1,72 @@
+name: Build Segrego APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Testy jednostkowe (parser, przypomnienia)
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Test parsera na prawdziwych PDF-ach z ostroleka.pl
+        continue-on-error: true
+        run: ./gradlew --no-daemon testDebugUnitTest --tests '*LivePdfTest*' -Plive
+
+      - name: Klucz podpisu (opcjonalny, z sekretów)
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Używam klucza z sekretów."
+          else
+            echo "Brak sekretów – APK podpisany stałym kluczem z app/debug.keystore."
+          fi
+
+      - name: Budowanie APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Nazwa pliku
+        run: cp app/build/outputs/apk/release/app-release.apk "Segrego-1.0.${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Segrego-APK
+          path: Segrego-*.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-parser-output
+          path: app/build/live/
+          if-no-files-found: ignore
+
+      - name: Wydanie (dla tagów v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Segrego-*.apk
